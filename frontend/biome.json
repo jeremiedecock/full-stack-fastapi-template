@@ -6,9 +6,9 @@
       "**",
       "!**/dist/**/*",
       "!**/node_modules/**/*",
-      "!**/src/routeTree.gen.ts",
+      "!**/.svelte-kit/**/*",
       "!**/src/client/**/*",
-      "!**/src/components/ui/**/*",
+      "!**/src/lib/components/ui/**/*",
       "!**/playwright-report",
       "!**/playwright.config.ts"
     ]
