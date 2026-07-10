@@ -1,0 +1,76 @@
+FROM python:3.14-slim
+
+ARG CONTAINER_UID=1000
+ARG CONTAINER_GID=1000
+
+# PostgreSQL major version. It is pinned because Debian ships the server binaries in a
+# versioned directory (/usr/lib/postgresql/<version>/bin) that is added to the PATH at
+# the bottom of this file: only the client tools (psql, createdb, ...) are exposed in
+# /usr/bin. An unversioned "postgresql" package would silently change that directory on
+# the next Debian release and break the PATH.
+ARG PG_VERSION=17
+
+# Install git, make, npm (which installs nodejs) and the PostgreSQL server; clean up the
+# apt cache to reduce image size.
+# postgresql-common is installed first so the automatic "main" cluster creation can be
+# disabled before the PostgreSQL server is installed: this project initializes and owns
+# its own cluster at runtime (see .devcontainer/postgres-start.sh) instead of using the
+# Debian-managed one, which would require root or the "postgres" account to administer.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    postgresql-common \
+    && echo "create_main_cluster = false" >> /etc/postgresql-common/createcluster.conf \
+    && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    git \
+    make \
+    npm \
+    postgresql-${PG_VERSION} \
+    redis \
+    sqlite3 \
+    sqlite3-tools \
+    wget \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create a non-root user.
+RUN groupadd --gid ${CONTAINER_GID} user \
+  && useradd --uid ${CONTAINER_UID} --gid ${CONTAINER_GID} --no-log-init --shell /bin/bash --create-home user
+
+# Location of the development-only PostgreSQL cluster. The cluster is deliberately NOT
+# created at build time: the UID of "user" may be rewritten when the container is created
+# (VS Code's updateRemoteUserUID remaps it to the host user's UID), so a cluster prepared
+# here could belong to the wrong UID at runtime -- PostgreSQL refuses to run on a data
+# directory it does not own. Instead, .devcontainer/postgres-start.sh (called by
+# postStartCommand, see devcontainer.json) initializes the cluster on first start, as the
+# runtime user. The path lives under /home/user so that it is always writable by that
+# user, persists across image rebuilds (it is inside the volume mounted on /home/user),
+# and stays short enough for the Unix socket path limit (~107 characters).
+ENV PGDATA=/home/user/.local/share/opcapp-pgdata
+
+# Headless Chromium for the Playwright MCP server (see .mcp.json), so the AI agent can
+# actually drive and screenshot the frontend instead of only fetching raw HTML. The MCP
+# package is pinned (matching the version-pinning convention used elsewhere in this project,
+# e.g. requirements.txt, POSTGRES_IMAGE) so that the browser installed below always matches
+# the version the server will actually load at runtime -- installing it by any other means
+# (e.g. `npx playwright@latest install`) could resolve a different version and download a
+# browser revision the pinned MCP server doesn't expect.
+# The browser is cached outside the persistent /home/user volume (see devcontainer.json):
+# anything baked under /home/user at build time would be shadowed and lost the first time
+# that volume is mounted, so it would have to be re-downloaded via postCreateCommand on
+# every fresh volume instead of surviving image rebuilds.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
+RUN npm install -g @playwright/mcp@0.0.77 \
+  && "$(npm root -g)/@playwright/mcp/node_modules/.bin/playwright" install --with-deps chromium \
+  && mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" \
+  && chown -R user:user "$PLAYWRIGHT_BROWSERS_PATH"
+
+# Switch to the non-root user.
+# Sets the default container user (containerUser). Even when remoteUser is defined in devcontainer.json,
+# this ensures the container runs as non-root in all contexts (e.g. direct docker run, CI/CD pipelines).
+USER user
+
+# Make the Python user-installed commands and the PostgreSQL server binaries (initdb,
+# pg_ctl, ...) available in all processes (CMD uses exec form, so ~/.bashrc is never
+# sourced). /home/user is written literally: ENV only substitutes ARG/ENV variables
+# declared in this file, so "${HOME}/.local/bin" would silently expand to "/.local/bin".
+ENV PATH="/home/user/.local/bin:/usr/lib/postgresql/${PG_VERSION}/bin:${PATH}"

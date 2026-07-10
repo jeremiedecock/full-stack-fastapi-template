@@ -40,7 +40,12 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
         )
     user = session.get(User, token_data.sub)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        # 401 (not 404): a valid token whose user no longer exists is an authentication
+        # failure -- clients must discard the token, e.g. the frontend only clears its
+        # stored JWT and redirects to /login on 401/403 (see frontend/src/main.tsx).
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
+        )
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return user
