@@ -19,16 +19,17 @@
 	// "features": {},
 
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.
-	// "forwardPorts": [
-	// 	5173,          // SvelteKit dev server
-	// 	8000,          // FastAPI dev server
-	// 	5432           // PostgreSQL server
-	// ],
+	"forwardPorts": [
+		5173,          // SvelteKit dev server
+		8000,          // FastAPI dev server
+		5432           // PostgreSQL server
+	],
 
 	// Use 'mounts' to mount a host path or volume into the container.
 	"mounts": [
 		{
-			"source": "claude-code-home",
+			// "source": "claude-code-home",
+			"source": "claude-code-home-accenta",
 			"target": "/home/user",
 			"type": "volume"
 		}

@@ -12,7 +12,7 @@ This repo runs inside a devcontainer with backend, frontend, and a dev PostgreSQ
 
 Quick reference:
 - Backend: `cd backend && fastapi dev app/main.py --port 8000` → `http://localhost:8000`, docs at `/docs`
-- Frontend: `cd frontend && npm run dev` → `http://localhost:5173` (no Vite proxy — the browser calls the backend directly at `VITE_API_URL`, see `frontend/.env`)
+- Frontend: `cd frontend && npm run dev` → `http://localhost:5173`. The Vite dev server proxies `/api` to the backend (`server.proxy` in `vite.config.ts`); `VITE_API_URL` is empty in `frontend/.env` so the browser calls its own origin — the app works whatever local port VS Code forwards it to (see `NETWORK_TROUBLSHOOTING.md`).
 - Postgres: `localhost:5432`, db/user `app-fastapiapp`, trust auth; restart with `bash .devcontainer/postgres-start.sh`
 - Both dev servers hot-reload; there's normally no need to restart them after an edit.
 

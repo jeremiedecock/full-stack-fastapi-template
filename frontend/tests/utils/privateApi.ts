@@ -2,7 +2,9 @@
 // for local environments
 import { OpenAPI, PrivateService } from "../../src/client"
 
-OpenAPI.BASE = `${process.env.VITE_API_URL}`
+// Tests run under Node (not in the browser), so a relative/empty VITE_API_URL
+// is unusable here: talk to the backend directly.
+OpenAPI.BASE = process.env.VITE_API_URL || "http://localhost:8000"
 
 export const createUser = async ({
   email,

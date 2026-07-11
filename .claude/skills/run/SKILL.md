@@ -76,18 +76,20 @@ skip it:
   `FIRST_SUPERUSER_PASSWORD` in the repo-root `.env` (default: `admin@example.com` /
   `changethis`) -- these are the credentials to log in on the frontend.
 
-Symptom of a missing init: empty database, and the frontend login page shows a network error
-(the backend raises an unhandled "relation does not exist" 500, which reaches the browser
-without CORS headers and is reported by axios as a network error).
+Symptom of a missing init: empty database, and logging in on the frontend fails with a 500
+(the backend raises an unhandled "relation does not exist" error; API calls go through the
+same-origin Vite proxy, so the 500 reaches the browser as-is).
 
 ## Ports and routing
 
 - Backend: `http://localhost:8000`, API under `/api/v1/*` (`api_router` mounted with
   `prefix=settings.API_V1_STR` in `app/main.py`).
 - Frontend (Vite): `http://localhost:5173`.
-- There is NO Vite proxy: the browser calls the backend directly at `VITE_API_URL`
-  (`http://localhost:8000`, set in `frontend/.env`), allowed by the backend's CORS config
-  (`FRONTEND_HOST`). No Nginx is involved in this environment.
+- The Vite dev server proxies `/api` to `http://localhost:8000` (`server.proxy` in
+  `frontend/vite.config.ts`). `VITE_API_URL` is empty in `frontend/.env`, so the browser
+  calls its own origin -- same-origin requests, no CORS involved, and the app works whatever
+  local port VS Code forwards the frontend to (see repo-root `NETWORK_TROUBLSHOOTING.md`).
+  No Nginx is involved in this environment.
 
 ## Verifying a change
 
