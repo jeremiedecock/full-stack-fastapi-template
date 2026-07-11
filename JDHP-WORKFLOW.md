@@ -1,5 +1,43 @@
 # JDHP-WORKFLOW.md — Workflow de dev simplifié (sans docker-compose)
 
+## Retour Fable5
+
+Le projet frontend-vuejs/ est complet : npm run check (vue-tsc) et npm run build passent sans erreur, et les trois serveurs tournent ensemble (backend :8000, React :5173, Vue :5174). Le README documente la stack, la table de correspondance React → Vue fichier par fichier et la procédure de régénération du client API.
+
+### Stack retenue (équivalents idiomatiques Vue)
+
+| Rôle | React | Vue |
+| --- | --- | --- |
+| Framework / routage | React 19, TanStack Router | Vue 3.5 `<script setup>`, Vue Router 4 (guards + meta.title) |
+| Data / tableaux | TanStack Query & Table | les mêmes libs, ports Vue officiels (@tanstack/vue-query, vue-table) |
+| Formulaires | react-hook-form + zod v4 | vee-validate 4 + zod v4 |
+| UI | shadcn/ui sur Radix | port manuel des composants shadcn sur reka-ui (Radix pour Vue), classes Tailwind copiées à l'identique, index.css copié à l'octet près |
+| Toasts / icônes / thème | sonner, lucide-react + react-icons, ThemeProvider | vue-sonner, lucide-vue-next + SVG FA inlinés, composable useTheme.ts (même clé vite-ui-theme, défaut dark) |
+| Client API | @hey-api/openapi-ts | identique : régénéré depuis l'OpenAPI exporté du backend (sortie byte-identique à celle du React, preuve qu'il n'est ni copié ni écrit à la main) |
+
+Seule adaptation backend : ajout de http://localhost:5174 à BACKEND_CORS_ORIGINS dans le .env racine.
+
+### Validation Playwright effectuée (React et Vue côte à côte, même backend)
+
+- Captures comparées : login, dashboard, items (vide, remplie, pagination, thème clair, sidebar repliée), admin, settings, dialogs — identiques au pixel près ; les arbres d'accessibilité sont superposables. Seule différence visible : les boutons TanStack Devtools du React (outillage dev).
+- Parcours e2e sur le Vue : validation à vide et messages zod identiques, mauvais mot de passe → toast "Incorrect email or password", login/logout, CRUD item complet (create/edit/delete + Cancel qui n'efface rien), pagination (page 2, page size 5→"Page 3 of 3"), création d'utilisateur admin avec checkboxes, édition de profil (Save désactivé tant que non modifié, initiales de l'avatar mises à jour), mauvais mot de passe actuel → toast "Incorrect password", signup (avec erreur "passwords don't match" puis succès), recover-password, reset-password (guard sans token → /login, token invalide → toast "Invalid token"), guards (routes protégées, guest-only, /admin refusé aux non-superusers, item "Admin" masqué), 404, mobile 390px (sidebar en Sheet 18rem qui se ferme à la navigation), tooltips en mode replié, raccourci sidebar.
+- Données croisées : un item créé dans le Vue apparaît immédiatement dans le React (même backend).
+
+### Bugs trouvés et corrigés pendant la validation
+
+1. vee-validate n'accepte pas un schéma zod v4 brut (et @vee-validate/zod est bloqué sur zod v3) → adaptateur toTypedSchema.ts (~40 lignes, même contrat que l'officiel).
+2. Placeholder/attributs perdus sur PasswordInput (attrs hérités par le div englobant au lieu de l'input) → inheritAttrs: false + v-bind="$attrs", en respectant l'ordre de précédence du spread React.
+3. Menu Appearance inerte : DropdownMenuTrigger as-child perdait ses props quand SidebarMenuButton a un tooltip (racine fragment) → forward explicite des attrs sur le Primitive.
+4. Sheet mobile à 16rem au lieu de 18rem : style/data-* non transmis par SheetContent/DialogContent → forward des attrs sur l'élément de contenu.
+
+### Différences résiduelles assumées (documentées dans le README)
+
+Pas de devtools TanStack embarquées ; pas de Biome (vue-tsc fait office de check) ; revalidation d'un champ en erreur au blur plutôt qu'à la frappe ; le no-op tabsConfig.slice(0, 3) du React est reproduit tel quel.
+
+Les serveurs de dev tournent toujours en arrière-plan si vous voulez comparer vous-même les deux applis (5173 vs 5174) ; données de test créées : utilisateurs vuejs.user@example.com et signup.test@example.com, et le nom de l'admin est passé à "Admin Istrator".
+
+---
+
 Ce document explique la procédure de développement **allégée** utilisée dans ce fork, qui
 remplace la procédure officielle du template (basée sur docker-compose) par un devcontainer
 unique contenant le backend, le frontend et un cluster PostgreSQL de dev.
