@@ -34,9 +34,9 @@
 		}
 	],
 
-	// Install the backend (pip) and frontend (npm) development dependencies once the
-	// container is created.
-	"postCreateCommand": "cd backend && pip install --user --upgrade pip && pip install --user -e . && cd ../frontend && npm install",
+	// Install the backend (pip) and both frontends' (npm) development dependencies once
+	// the container is created.
+	"postCreateCommand": "cd backend && pip install --user --upgrade pip && pip install --user -e . && cd ../frontend && npm install && cd ../frontend-svelte && npm install",
 
     // Unlike postCreateCommand (which only runs once), postStartCommand runs every time the
 	// container starts. There is no container init system (no systemd) to auto-start services,

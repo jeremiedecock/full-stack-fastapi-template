@@ -51,6 +51,23 @@ Backend (8000), React (5173) et Svelte (5174) tournent simultanément — je les
 
 Si tu veux, je peux ensuite porter la suite de tests Playwright e2e du frontend React vers le Svelte, ou faire une passe responsive/mobile (sheet de la sidebar).
 
+# Ajustements post-livraison
+
+- **TypeScript épinglé à `^5.9.3` dans `frontend-svelte/package.json`** (au lieu du 6.x posé
+  par le scaffold) : `@hey-api/openapi-ts@0.73` exige TS ^5.5, et le contournement initial
+  (`--legacy-peer-deps`) faisait échouer tout `npm install` propre. Désormais `npm install`
+  passe sans aucun flag.
+- **`node_modules` indépendants pour chaque frontend.** Le `package.json` racine (hérité du
+  template upstream) déclarait `workspaces: ["frontend"]`, ce qui hissait les dépendances du
+  frontend React dans un `node_modules/` à la racine du repo. Ce champ a été supprimé :
+  chaque frontend a maintenant son `node_modules/` et son `package-lock.json` locaux, et il
+  n'y a plus de `node_modules` racine. Effets de bord assumés : les scripts bun du
+  `package.json` racine (`bun run --filter frontend …`) et `scripts/generate-client.sh` ne
+  fonctionnent plus tels quels (ils ne fonctionnaient déjà pas ici, bun n'étant pas installé),
+  et le `bun.lock` racine est obsolète.
+- **`postCreateCommand` du devcontainer** : installe désormais les dépendances des **deux**
+  frontends — un rebuild du conteneur ne laisse plus `frontend-svelte/` sans `node_modules`.
+
 ---
 
 # JDHP-WORKFLOW.md — Workflow de dev simplifié (sans docker-compose)
@@ -74,23 +91,32 @@ la main (l'initialisation de la base).
 
 ## 1. Démarrer les serveurs
 
-Deux processus indépendants, à lancer chacun dans son terminal :
+Des processus indépendants, à lancer chacun dans son terminal (le backend, plus le ou les
+frontends dont on a besoin — les deux frontends sont équivalents et peuvent tourner en même
+temps) :
 
 ```bash
 cd backend && fastapi dev app/main.py --port 8000    # raccourci : ./run-backend.sh
 ```
 
 ```bash
-cd frontend && npm run dev                           # raccourci : ./run-frontend.sh
+cd frontend && npm run dev                           # raccourci : ./run-frontend-react.sh
+```
+
+```bash
+cd frontend-svelte && npm run dev                    # raccourci : ./run-frontend-svelte.sh
 ```
 
 - Backend : http://localhost:8000 — API sous `/api/v1/*`, doc Swagger sur `/docs`.
-- Frontend : http://localhost:5173
-- Les deux rechargent automatiquement à la modification des fichiers (watch `fastapi dev`,
+- Frontend React : http://localhost:5173
+- Frontend SvelteKit : http://localhost:5174
+- Tous rechargent automatiquement à la modification des fichiers (watch `fastapi dev`,
   HMR Vite) ; inutile de les redémarrer après une édition.
 
 Les dépendances (pip, node_modules) sont installées une fois pour toutes par le
-`postCreateCommand` du devcontainer.
+`postCreateCommand` du devcontainer. Chaque frontend a son propre `node_modules/` et son
+propre `package-lock.json` (pas de workspace npm, pas de `node_modules` à la racine —
+voir « Ajustements post-livraison » plus haut).
 
 ## 2. La base PostgreSQL de dev
 
@@ -138,7 +164,8 @@ lus dans le `.env` à la racine du repo. Valeurs par défaut :
 - **email : `admin@example.com`**
 - **mot de passe : `changethis`**
 
-Ce sont les identifiants à utiliser sur http://localhost:5173/login.
+Ce sont les identifiants à utiliser sur http://localhost:5173/login (React) ou
+http://localhost:5174/login (SvelteKit).
 
 ## 4. D'où viennent les variables d'environnement
 
@@ -164,19 +191,22 @@ d'environnement gagne toujours sur le `.env`. Aucune n'est définie dans ce devc
 mais si une variable `POSTGRES_*` ou autre traîne dans l'environnement (export manuel,
 profil shell), c'est elle qui s'appliquera.
 
-Cas à part : `frontend/.env` (`VITE_API_URL`) est lu par Vite, indépendamment de tout ça
-(voir section 5).
+Cas à part : `frontend/.env` et `frontend-svelte/.env` (`VITE_API_URL`) sont lus par Vite,
+indépendamment de tout ça (voir section 5).
 
 ## 5. Comment le frontend parle au backend
 
 Il n'y a **aucun proxy** (ni Traefik, ni proxy Vite) : le navigateur appelle directement le
 backend.
 
-- `frontend/.env` définit `VITE_API_URL=http://localhost:8000`.
-- `frontend/src/main.tsx` fait `OpenAPI.BASE = import.meta.env.VITE_API_URL` — toutes les
-  requêtes du client généré partent vers `http://localhost:8000/api/v1/...`.
-- C'est du cross-origin (`:5173` → `:8000`), autorisé par la config CORS du backend :
-  `FRONTEND_HOST` (par défaut `http://localhost:5173`) fait partie des origines autorisées.
+- `frontend/.env` et `frontend-svelte/.env` définissent `VITE_API_URL=http://localhost:8000`.
+- Côté React, `frontend/src/main.tsx` fait `OpenAPI.BASE = import.meta.env.VITE_API_URL` ;
+  côté Svelte, c'est `frontend-svelte/src/lib/api.ts` (`client.setConfig({ baseUrl: ... })`).
+  Toutes les requêtes des clients générés partent vers `http://localhost:8000/api/v1/...`.
+- C'est du cross-origin (`:5173`/`:5174` → `:8000`), autorisé par la config CORS du backend :
+  `FRONTEND_HOST` (par défaut `http://localhost:5173`) et les entrées de
+  `BACKEND_CORS_ORIGINS` (qui inclut `http://localhost:5174` dans ce fork) forment les
+  origines autorisées.
 - Le JWT est stocké dans `localStorage` (`access_token`) et envoyé en bearer token. Il est
   valable **8 jours** (`ACCESS_TOKEN_EXPIRE_MINUTES` dans `config.py`) : la session survit
   donc aux redémarrages du navigateur, des serveurs de dev et même aux rebuilds du
@@ -192,8 +222,10 @@ C'est le symptôme d'une **base non initialisée**. Mécanisme :
    exception `relation "user" does not exist` → HTTP 500 non géré.
 2. Une exception non gérée court-circuite le middleware CORS : la réponse 500 arrive au
    navigateur **sans en-têtes CORS**.
-3. Comme la requête est cross-origin, le navigateur bloque la réponse, et axios la
-   rapporte comme « Network Error » au lieu d'un 500.
+3. Comme la requête est cross-origin, le navigateur bloque la réponse : axios (React) la
+   rapporte comme « Network Error », fetch (Svelte) comme « Failed to fetch », au lieu
+   d'un 500. Même symptôme si l'origine du frontend manque dans `BACKEND_CORS_ORIGINS`
+   (cas du Svelte sur `:5174` avant l'ajout dans le `.env`).
 
 Remède : l'initialisation de la section 3.
 
@@ -207,8 +239,9 @@ curl http://localhost:8000/api/v1/utils/health-check/
 curl -X POST http://localhost:8000/api/v1/login/access-token \
      -d "username=admin@example.com&password=changethis"
 
-# Frontend (coquille HTML servie par Vite, pas de SSR) :
-curl http://localhost:5173/
+# Frontends (coquille HTML servie par Vite, pas de SSR) :
+curl http://localhost:5173/    # React
+curl http://localhost:5174/    # SvelteKit
 ```
 
 Note : `GET /api/v1/items` ne teste **pas** la DB — il renvoie 401 avant d'y toucher.
