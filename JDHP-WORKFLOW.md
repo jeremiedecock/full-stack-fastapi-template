@@ -1,3 +1,58 @@
+# Tâche demandée (prompt d'origine)
+
+> Écris une nouvelle version du Frontend de ce template où React doit être remplacé par SvelteKit.
+> L'apparance et les fonctionnalités de l'application et de ses composants doit être conservé.
+> N'hésite pas à remplacer les bibliothèques annexes (framework CSS, etc.) du frontend par d'autres si s'intègrent mieux à Svelte.
+> Écris le nouveau frontend dans un nouveau répertoire, sans modifier le répertoire `frontend`.
+> Assure-toi de pouvoir lancer simultanément le frontend React et le frontend Svelte dans ton environnement de développement et de pouvoir visualiser (et utiliser) les deux frontends avec le MCP Playwright. Garder l'ancien au côté du nouveau et pouvoir utiliser les eux simultanément via Playwright te permettra de t'assurer que ta nouvelle implémentation (Svelte) est fonctionnellement et visuellement identique à l'ancienne (React).
+> Le frontend Svelte ne doit pas dépendre de React (ne fait pas une simple coquille svelte avec des composants react dedans).
+> Dis moi si tu as besoin de plus d'information ou de plus d'orientation dans les choix à prendre.
+
+# Tâche demandée (prompt amélioré par Claude)
+
+> Réécris le frontend de ce template en **SvelteKit**, dans un nouveau répertoire `frontend-svelte/`, sans modifier le répertoire `frontend/` existant.
+>
+> **Objectif** : une réplique fonctionnellement et visuellement identique du frontend React actuel (mêmes pages, mêmes composants, même apparence, mêmes comportements : auth, CRUD items, admin, settings, thème, toasts, validation de formulaires…).
+>
+> **Contraintes** :
+> - Aucune dépendance à React : pas de coquille Svelte embarquant des composants React ; tout doit être réimplémenté nativement en Svelte.
+> - Tu peux remplacer les bibliothèques annexes (UI, CSS, data fetching, formulaires, icônes…) par leurs équivalents idiomatiques de l'écosystème Svelte, à condition de préserver l'apparence et le comportement.
+> - Le client API doit être régénéré depuis l'OpenAPI du backend (pas de client écrit à la main ni copié du React).
+> - Le frontend Svelte tourne sur un port distinct (ex. 5174) pour coexister avec le React (5173) ; adapte la config CORS du backend si nécessaire.
+>
+> **Méthode de validation** : lance simultanément le backend, le frontend React et le frontend Svelte, puis utilise le MCP Playwright pour comparer les deux applications page par page (captures d'écran) et exercer le Svelte de bout en bout (login/logout, erreurs, CRUD, pagination, thème, guards de routes, responsive). Corrige les écarts jusqu'à parité. Vérifie aussi que les données créées dans l'un apparaissent dans l'autre (même backend).
+>
+> **Livrables** : le projet `frontend-svelte/` compilable (`check` + `build` sans erreur), un README documentant la stack choisie, les correspondances React → Svelte et la procédure de régénération du client API, et un résumé des choix faits, des bugs corrigés et des différences résiduelles assumées.
+>
+> Prends des décisions raisonnables par défaut et signale-les ; ne me sollicite que pour les choix réellement structurants.
+
+# Ce qui a été fait
+
+Nouveau répertoire frontend-svelte/ — le répertoire frontend/ n'a pas été touché. Stack choisie pour s'intégrer nativement à Svelte, sans aucune dépendance React :
+
+- **Svelte 5 (runes) + SvelteKit 2** en mode SPA pur (adapter-static + fallback, ssr = false), même comportement que le SPA React (guards basés sur localStorage).
+- **shadcn-svelte** (bits-ui) + **Tailwind CSS v4** : j'ai généré les composants via le CLI (preset « Vega », le look shadcn/ui classique) puis aligné leurs classes sur celles du repo React (button, input, badge, table, tabs, dialog, dropdown, select, checkbox, sidebar, skeleton…) pour une parité pixel.
+- **TanStack Query v6 pour Svelte** (createQuery/createMutation), avec la même gestion globale 401/403 → purge du token + redirection /login.
+- **Client API régénéré** depuis l'OpenAPI du backend avec @hey-api/openapi-ts (client fetch) : mêmes services (LoginService.loginAccessToken, UsersService.readUserMe, …), token Bearer injecté depuis localStorage, erreurs converties en ApiError (src/lib/api.ts).
+- **svelte-sonner** pour les toasts, @lucide/svelte pour les icônes, zod + un petit helper de formulaire (form.svelte.ts) reproduisant le comportement react-hook-form (validation au blur, revalidation live, messages identiques).
+- Toutes les pages : login, signup, recover/reset-password, dashboard, items, admin, settings (3 onglets dont danger zone), sidebar repliable en mode icônes, thème light/dark/system (défaut dark, clé vite-ui-theme, logo commuté), footer avec les mêmes icônes sociales, pages 404/erreur, DataTable avec pagination identique (« Showing X to Y of Z entries », « Rows per page », 4 boutons de navigation).
+
+Seule modification hors de frontend-svelte/ : ajout de http://localhost:5174 à BACKEND_CORS_ORIGINS dans le .env racine (nécessaire pour que le backend accepte le nouveau frontend).
+
+# Vérification via Playwright (les deux frontends en parallèle)
+
+Backend (8000), React (5173) et Svelte (5174) tournent simultanément — je les ai laissés lancés. J'ai comparé des captures des deux apps (login, dashboard, items, admin, settings — quasi indiscernables) et exercé le Svelte de bout en bout : login/logout, mauvais mot de passe (toast « Incorrect email or password »), création/édition/suppression d'items avec invalidation, pagination sur 13 items, création d'utilisateur avec checkboxes, signup avec redirection, validation de formulaires, thème clair/sombre, sidebar repliée, guard de route (accès sans token → /login). Les données créées côté Svelte apparaissent bien dans l'admin React (même backend). Trois vrais bugs ont été trouvés et corrigés en cours de route (variants CSS data-* manquants dans app.css, attribut data-active rendu même à false, CORS).
+
+# Points à connaître
+
+- npm run check et npm run build passent. Client régénérable via npm run generate-client (procédure dans le README).
+- En dev, la console Svelte affiche des warnings derived_inert bénins à la fermeture des dropdowns (interne bits-ui/svelte-query, dev uniquement, rien en build).
+- Deux micro-différences assumées : le bouton de fermeture des dialogs est un bouton ghost shadcn-svelte (X en haut à droite, comme le React mais légèrement plus grand), et l'e2e Playwright du repo (frontend/tests) n'a pas été porté.
+
+Si tu veux, je peux ensuite porter la suite de tests Playwright e2e du frontend React vers le Svelte, ou faire une passe responsive/mobile (sheet de la sidebar).
+
+---
+
 # JDHP-WORKFLOW.md — Workflow de dev simplifié (sans docker-compose)
 
 Ce document explique la procédure de développement **allégée** utilisée dans ce fork, qui
