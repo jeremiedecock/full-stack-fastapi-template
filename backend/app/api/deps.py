@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Generator
 from typing import Annotated
 
@@ -33,12 +34,16 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
             token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
         )
         token_data = TokenPayload(**payload)
-    except InvalidTokenError, ValidationError:
+        # The generic Uuid column type only binds uuid.UUID objects (the PostgreSQL
+        # native type used to accept plain strings), and this also rejects malformed
+        # subjects before they reach the database.
+        user_id = uuid.UUID(token_data.sub)
+    except InvalidTokenError, ValidationError, ValueError, TypeError:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Could not validate credentials",
         )
-    user = session.get(User, token_data.sub)
+    user = session.get(User, user_id)
     if not user:
         # 401 (not 404): a valid token whose user no longer exists is an authentication
         # failure -- clients must discard the token, e.g. the frontend only clears its

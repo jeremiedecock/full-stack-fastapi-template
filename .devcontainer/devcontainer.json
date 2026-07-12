@@ -12,17 +12,15 @@
 	},
 
 	// Environment variables: everything lives in the repo-root .env file -- read by the
-	// backend (pydantic-settings) and sourced by .devcontainer/postgres-start.sh. No
-	// containerEnv / --env-file injection needed.
+	// backend (pydantic-settings). No containerEnv / --env-file injection needed.
 
 	// Features to add to the dev container. More info: https://containers.dev/features.
 	// "features": {},
 
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.
 	"forwardPorts": [
-		5173,          // SvelteKit dev server
-		8000,          // FastAPI dev server
-		5432           // PostgreSQL server
+		5173,          // Vite dev server
+		8000           // FastAPI dev server
 	],
 
 	// Use 'mounts' to mount a host path or volume into the container.
@@ -39,12 +37,8 @@
 	// container is created.
 	"postCreateCommand": "cd backend && pip install --user --upgrade pip && pip install --user -e . && cd ../frontend && npm install",
 
-    // Unlike postCreateCommand (which only runs once), postStartCommand runs every time the
-	// container starts. There is no container init system (no systemd) to auto-start services,
-	// so this starts the dedicated dev PostgreSQL cluster (initializing it on first run) and
-	// the dev Redis server as the devcontainer user. Both are meant to stay up for the whole
-	// lifetime of the container -- this is throwaway dev data, so there is no matching "stop" step.
-	"postStartCommand": "bash .devcontainer/postgres-start.sh",
+	// No postStartCommand: the database is a plain SQLite file (see SQLITE_DB_PATH in the
+	// repo-root .env), so there is no database server to start.
 
 	// Configure tool-specific properties.
 	"customizations": {

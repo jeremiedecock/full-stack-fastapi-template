@@ -2,7 +2,7 @@
 
 Ce document explique la procédure de développement **allégée** utilisée dans ce fork, qui
 remplace la procédure officielle du template (basée sur docker-compose) par un devcontainer
-unique contenant le backend, le frontend et un cluster PostgreSQL de dev.
+unique contenant le backend, le frontend et une base de données SQLite.
 
 Il explique aussi *pourquoi* ça marche : d'où viennent les variables d'environnement, comment
 le frontend parle au backend, et ce que fait la procédure officielle qu'il faut reproduire à
@@ -13,7 +13,7 @@ la main (l'initialisation de la base).
 | | Procédure officielle | Procédure allégée (ce devcontainer) |
 |---|---|---|
 | Orchestration | `docker compose watch` (backend, frontend, db, Traefik, adminer…) | rien — tout tourne dans le devcontainer |
-| PostgreSQL | conteneur `db` | cluster local démarré par `postStartCommand` |
+| Base de données | PostgreSQL (conteneur `db`) | **SQLite** : un simple fichier, aucun serveur à démarrer |
 | Init de la base | automatique : le conteneur `prestart` exécute `backend/scripts/prestart.sh` à chaque boot | **manuelle** (voir « Initialiser la base ») |
 | Routage front → back | Traefik / proxy | aucun proxy : le navigateur appelle directement `http://localhost:8000` |
 
@@ -37,25 +37,27 @@ cd frontend && npm run dev                           # raccourci : ./run-fronten
 Les dépendances (pip, node_modules) sont installées une fois pour toutes par le
 `postCreateCommand` du devcontainer.
 
-## 2. La base PostgreSQL de dev
+## 2. La base SQLite de dev
 
-Un cluster PostgreSQL dédié tourne *dans* le devcontainer. Il est démarré à chaque démarrage
-du conteneur par le `postStartCommand` (`bash .devcontainer/postgres-start.sh`, idempotent —
-relancer cette commande à la main si le backend ne peut pas se connecter).
+La base de données est un simple fichier SQLite : **`backend/app.db`** (chemin configurable
+via `SQLITE_DB_PATH` dans le `.env` racine ; un chemin relatif est résolu par rapport à
+`backend/`, quel que soit le répertoire courant). Il n'y a **aucun serveur de base de
+données** : rien à démarrer, rien à surveiller — le moteur SQLite est embarqué dans le
+processus backend (module `sqlite3` de la stdlib Python, via SQLAlchemy).
 
-Les données (`$PGDATA`) vivent sur le volume persistant du home : elles survivent aux rebuilds
-du conteneur. Comme un rebuild tue PostgreSQL sans arrêt propre, le script détecte et supprime
-un `postmaster.pid` périmé avant de démarrer (sinon `pg_ctl status` peut croire le serveur
-déjà lancé si le vieux PID a été réutilisé par un autre processus).
-
-- Connexion : base `app-fastapiapp`, utilisateur `app-fastapiapp`, `localhost:5432`,
-  authentification « trust » (n'importe quel mot de passe est accepté).
-- SQL interactif : `psql -h localhost -U app-fastapiapp app-fastapiapp` (raccourci : `./run-psql.sh`)
-- Données et logs : `$PGDATA` et `$PGDATA/server.log` (données de dev jetables).
+- Le fichier est créé automatiquement au premier accès (par `alembic upgrade head`,
+  voir section 3). Il est ignoré par git (`backend/.gitignore`).
+- SQL interactif : `sqlite3 backend/app.db` (raccourci : `./run-sqlite.sh`).
+- SQLite crée aussi `app.db-wal` / `app.db-shm` à côté du fichier : c'est le journal
+  WAL, activé par le backend (`PRAGMA journal_mode=WAL` dans `app/core/db.py`) pour que
+  lecteurs et écrivain concurrents cohabitent (ex. serveur de dev + suite de tests).
+  Le backend active aussi `PRAGMA foreign_keys=ON` à chaque connexion — SQLite n'applique
+  pas les clés étrangères (donc pas le `ON DELETE CASCADE` de `item.owner_id`) sans ça.
 
 ⚠️ **Le backend ne crée jamais les tables lui-même** : ni au démarrage, ni via un lifespan.
-Le schéma est géré exclusivement par Alembic. Une base fraîche est donc vide tant qu'on n'a
-pas exécuté l'initialisation ci-dessous.
+Le schéma est géré exclusivement par Alembic (avec `render_as_batch=True` dans
+`app/alembic/env.py`, car SQLite ne supporte quasiment pas `ALTER TABLE`). Une base fraîche
+est donc vide tant qu'on n'a pas exécuté l'initialisation ci-dessous.
 
 ## 3. Initialiser la base (première fois, ou après un reset)
 
@@ -91,22 +93,20 @@ Ce sont les identifiants à utiliser sur http://localhost:5173/login.
 mécanismes :
 
 1. **pydantic-settings** (`backend/app/core/config.py`, `env_file="../.env"`) — pour le
-   backend et Alembic : `POSTGRES_*`, `FIRST_SUPERUSER*`, `SECRET_KEY`, `PROJECT_NAME`, etc.
-2. **`source` shell** — `.devcontainer/postgres-start.sh` source le `.env` pour connaître
-   `POSTGRES_USER` / `POSTGRES_DB` lors de la création du rôle et de la base.
+   backend et Alembic : `SQLITE_DB_PATH`, `FIRST_SUPERUSER*`, `SECRET_KEY`, `PROJECT_NAME`,
+   etc.
 
 Le devcontainer lui-même n'injecte **aucune** variable (`devcontainer.json` n'a ni
 `containerEnv` ni `--env-file`). Conséquences pratiques :
 
 - modifier le `.env` ne demande **pas** de rebuild du conteneur — il suffit de relancer le
   processus concerné (backend, script, …) ;
-- les valeurs `POSTGRES_*` du `.env` décrivent le cluster de dev local
-  (`app-fastapiapp` / `app-fastapiapp` / `pass`), et non plus les valeurs d'origine du
-  template pensées pour docker-compose.
+- `SQLITE_DB_PATH` (par défaut `app.db`) désigne le fichier de base de données, résolu
+  par rapport à `backend/` s'il est relatif.
 
 Règle de précédence à garder en tête : pour pydantic-settings, une vraie variable
 d'environnement gagne toujours sur le `.env`. Aucune n'est définie dans ce devcontainer,
-mais si une variable `POSTGRES_*` ou autre traîne dans l'environnement (export manuel,
+mais si une variable `SQLITE_DB_PATH` ou autre traîne dans l'environnement (export manuel,
 profil shell), c'est elle qui s'appliquera.
 
 Cas à part : `frontend/.env` (`VITE_API_URL`) est lu par Vite, indépendamment de tout ça
@@ -134,7 +134,7 @@ backend.
 C'est le symptôme d'une **base non initialisée**. Mécanisme :
 
 1. La route de login interroge la table `user`, qui n'existe pas →
-   exception `relation "user" does not exist` → HTTP 500 non géré.
+   exception `no such table: user` → HTTP 500 non géré.
 2. Une exception non gérée court-circuite le middleware CORS : la réponse 500 arrive au
    navigateur **sans en-têtes CORS**.
 3. Comme la requête est cross-origin, le navigateur bloque la réponse, et axios la
@@ -169,12 +169,11 @@ déconnecte pas. Pour revenir au login : menu utilisateur → Log Out, ou suppri
 
 ```bash
 # backend arrêté :
-dropdb -h localhost -U postgres app-fastapiapp
-createdb -h localhost -U postgres --owner=app-fastapiapp app-fastapiapp
+rm -f backend/app.db backend/app.db-wal backend/app.db-shm
 # puis ré-exécuter l'initialisation (section 3)
 ```
 
-(`./run-reset-db.sh` fait les étapes dropdb/createdb ; l'init de la section 3 reste à lancer.)
+(`./run-reset-db.sh` fait l'étape rm ; l'init de la section 3 reste à lancer.)
 
 Après un reset, les tokens encore présents dans les navigateurs référencent des utilisateurs
 supprimés : le backend leur répond **401** (`get_current_user`, `backend/app/api/deps.py`),
@@ -189,7 +188,7 @@ manuellement remplacé ici par la section 3) :
 
 ```bash
 python app/backend_pre_start.py   # attend que la DB réponde (retry) — inutile ici,
-                                  # le cluster local est déjà démarré
+                                  # SQLite est un fichier local, toujours « disponible »
 alembic upgrade head              # migrations → section 3
 python app/initial_data.py        # premier superuser → section 3
 ```

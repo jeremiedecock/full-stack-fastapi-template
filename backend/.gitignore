@@ -6,3 +6,8 @@ app.egg-info
 htmlcov
 .cache
 .venv
+
+# SQLite dev database (see SQLITE_DB_PATH in the repo-root .env)
+app.db
+app.db-wal
+app.db-shm

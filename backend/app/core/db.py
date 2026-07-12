@@ -1,10 +1,30 @@
+from typing import Any
+
+from sqlalchemy import event
 from sqlmodel import Session, create_engine, select
 
 from app import crud
 from app.core.config import settings
 from app.models import User, UserCreate
 
-engine = create_engine(str(settings.SQLALCHEMY_DATABASE_URI))
+engine = create_engine(
+    str(settings.SQLALCHEMY_DATABASE_URI),
+    # The SQLite driver forbids cross-thread connection sharing by default; FastAPI
+    # handles sync routes in a thread pool, so the same pooled connection can be
+    # used from different threads.
+    connect_args={"check_same_thread": False},
+)
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
+    cursor = dbapi_connection.cursor()
+    # SQLite does not enforce foreign keys (and thus ON DELETE CASCADE) unless
+    # explicitly enabled, per connection.
+    cursor.execute("PRAGMA foreign_keys=ON")
+    # WAL lets concurrent readers/writers coexist (e.g. dev server + test run).
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.close()
 
 
 # make sure all SQLModel models are imported (app.models) before initializing DB
