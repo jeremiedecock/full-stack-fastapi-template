@@ -1,13 +1,32 @@
-__pycache__
-app.egg-info
-*.pyc
-.mypy_cache
-.coverage
-htmlcov
-.cache
-.venv
+# Dependencies and AdonisJS build
+node_modules
+build
+tmp
 
+# Secrets -- note: .env itself IS committed in this template (it only holds
+# non-secret dev runtime parameters; shared config lives in the repo-root .env)
+.env.local
+.env.production.local
+.env.development.local
+
+# Frontend assets compiled code
+public/assets
+
+# Build tools specific
+npm-debug.log
+yarn-error.log
+
+# Editors specific
+.fleet
+.idea
+.vscode
+
+# Platform specific
+.DS_Store
 # SQLite dev database (see SQLITE_DB_PATH in the repo-root .env)
 app.db
 app.db-wal
 app.db-shm
+test.db
+test.db-wal
+test.db-shm

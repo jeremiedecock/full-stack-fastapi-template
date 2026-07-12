@@ -1,6 +1,6 @@
 ---
 name: run
-description: Use when it is required to run, start, launch, or test this project's dev environment (FastAPI backend + React/Vite frontend + SQLite), or to verify a code change end-to-end inside this devcontainer. Covers how the agent should launch/stop the servers, on which ports, the dev database, and how to check a change worked.
+description: Use when it is required to run, start, launch, or test this project's dev environment (AdonisJS backend + React/Vite frontend + SQLite), or to verify a code change end-to-end inside this devcontainer. Covers how the agent should launch/stop the servers, on which ports, the dev database, and how to check a change worked.
 ---
 
 # Running the dev environment (agent workflow)
@@ -12,8 +12,8 @@ no Nginx, no Docker-in-Docker, no host-side steps required.
 
 As the agent, prefer launching the two servers as two independent background Bash tasks:
 
-- Backend: `cd backend && fastapi dev app/main.py --port 8000`
-- Frontend: `cd frontend && npm run dev`
+- Backend (AdonisJS): `cd backend && npm run dev`
+- Frontend (Vite): `cd frontend && npm run dev`
 
 (The repo-root `run-backend.sh` / `run-frontend.sh` scripts are human-facing wrappers around
 exactly these commands; `run-sqlite.sh`, `run-init-db.sh` and `run-reset-db.sh` likewise wrap
@@ -21,8 +21,8 @@ the sqlite3 / init / reset commands documented below.)
 
 Run each with the Bash tool's background option. This gives two separate task IDs, so logs
 don't interleave and either side can be restarted without touching the other. Both auto-reload
-on file changes (`fastapi dev` watches the backend, Vite HMR watches the frontend) -- there is
-normally no need to restart after an edit.
+on file changes (Adonis HMR via hot-hook for controllers/middleware, full restarts otherwise;
+Vite HMR for the frontend) -- there is normally no need to restart after an edit.
 
 They are independent: if the task only concerns the frontend (or only the backend), just start
 that one. Only launch both when the change actually needs them talking to each other (e.g. a
@@ -31,60 +31,57 @@ page that calls `/api/...`).
 The backend needs the SQLite database to be initialized (tables + first superuser) -- it
 does NOT create tables itself. See the next two sections.
 
-Dependencies (backend pip packages, frontend node_modules) are installed by the devcontainer's
+Dependencies (backend and frontend node_modules) are installed by the devcontainer's
 `postCreateCommand`; if one turns out to be missing anyway, restore it with
-`cd backend && pip install --user -r requirements-dev.txt` or `cd frontend && npm install`.
+`cd backend && npm install` or `cd frontend && npm install`.
 
 ## Database (SQLite)
 
 The database is a plain SQLite file: `backend/app.db` (path set by `SQLITE_DB_PATH` in the
 repo-root `.env`; a relative path resolves against `backend/`). There is NO database server
-to start or restart -- the engine is embedded in the backend process. The file is created
-automatically on first access (by `alembic upgrade head`) and is git-ignored, together with
-its WAL sidecar files `app.db-wal` / `app.db-shm`.
+to start or restart -- the engine is embedded in the backend process (better-sqlite3 via
+Lucid/Knex). The file is created automatically on first access (by `node ace migration:run`)
+and is git-ignored, together with its WAL sidecar files `app.db-wal` / `app.db-shm`.
 
-- ALL configuration (`SQLITE_DB_PATH`, `FIRST_SUPERUSER*`, `SECRET_KEY`, ...) lives in the
-  repo-root `.env`, read by the backend and Alembic via pydantic-settings. No env vars are
-  injected by the devcontainer itself. (Real environment variables would override `.env` for
-  the backend, but none are expected here.)
+- ALL application configuration (`SQLITE_DB_PATH`, `FIRST_SUPERUSER*`, `SECRET_KEY`, ...)
+  lives in the repo-root `.env`, loaded by `backend/start/env.ts` with the same precedence
+  rules as the old pydantic-settings setup: a real environment variable always wins, and
+  empty values are ignored. The committed `backend/.env` only holds Adonis runtime
+  parameters (`PORT=8000`, `HOST`, `TZ`, `LOG_LEVEL`, `NODE_ENV`) -- the equivalent of the
+  old `fastapi dev --port 8000` flags.
 - Interactive SQL: `sqlite3 backend/app.db`
 - The backend enables `PRAGMA foreign_keys=ON` (SQLite doesn't enforce FKs -- and therefore
   `ON DELETE CASCADE` -- by default) and `PRAGMA journal_mode=WAL` (concurrent readers +
-  writer, e.g. dev server + test run) on every connection (`app/core/db.py`).
-- Schema: managed exclusively by Alembic (`backend/app/alembic/`, with `render_as_batch=True`
-  in `env.py` because SQLite barely supports ALTER TABLE); nothing creates tables at backend
-  startup. See "Initializing the database" below.
+  writer) on every connection (`config/database.ts` pool.afterCreate).
+- Schema: managed exclusively by Lucid migrations (`backend/database/migrations/`); nothing
+  creates tables at backend startup. See "Initializing the database" below.
 - Full reset: stop the backend, run
   `rm -f backend/app.db backend/app.db-wal backend/app.db-shm`,
   then re-run the initialization below. Browser JWTs issued before the reset reference
-  deleted user UUIDs; the backend answers 401 on them (`get_current_user` in `api/deps.py`),
+  deleted user UUIDs; the backend answers 401 on them (`app/middleware/auth_middleware.ts`),
   which makes the frontend drop the stored token and land on `/login` by itself.
 
 ## Initializing the database (first run, or after a reset)
 
-The official docker-compose stack runs `backend/scripts/prestart.sh` on boot; this devcontainer
-does not, so run two of its three steps manually (idempotent, safe to re-run) -- its first step,
-`python app/backend_pre_start.py`, is just a wait-for-DB retry loop needed because compose starts
-the backend and database containers in parallel; here the database is a local SQLite file that
-is always "up", so skip it:
+Two idempotent steps, safe to re-run:
 
-    cd backend && alembic upgrade head && python app/initial_data.py
+    cd backend && node ace migration:run && node ace db:seed
 
 (or the equivalent repo-root shortcut: `./run-init-db.sh`)
 
-- `alembic upgrade head` creates/updates the tables.
-- `initial_data.py` creates the first superuser from `FIRST_SUPERUSER` /
+- `node ace migration:run` creates/updates the tables (`user`, `item`, `adonis_schema`).
+- `node ace db:seed` creates the first superuser from `FIRST_SUPERUSER` /
   `FIRST_SUPERUSER_PASSWORD` in the repo-root `.env` (default: `admin@example.com` /
   `changethis`) -- these are the credentials to log in on the frontend.
 
 Symptom of a missing init: empty database, and logging in on the frontend fails with a 500
-(the backend raises an unhandled "relation does not exist" error; API calls go through the
+(the backend raises an unhandled "no such table: user" error; API calls go through the
 same-origin Vite proxy, so the 500 reaches the browser as-is).
 
 ## Ports and routing
 
-- Backend: `http://localhost:8000`, API under `/api/v1/*` (`api_router` mounted with
-  `prefix=settings.API_V1_STR` in `app/main.py`).
+- Backend: `http://localhost:8000`, API under `/api/v1/*` (routes defined in
+  `backend/start/routes.ts`; Swagger UI on `/docs`, schema on `/api/v1/openapi.json`).
 - Frontend (Vite): `http://localhost:5173`.
 - The Vite dev server proxies `/api` to `http://localhost:8000` (`server.proxy` in
   `frontend/vite.config.ts`). `VITE_API_URL` is empty in `frontend/.env`, so the browser
@@ -95,7 +92,7 @@ same-origin Vite proxy, so the 500 reaches the browser as-is).
 ## Verifying a change
 
 - `curl http://localhost:8000/api/v1/utils/health-check/` -- direct backend check (no database
-  involved; keep the trailing slash, without it you get a 307 redirect).
+  involved; unlike the old FastAPI backend, the trailing slash is optional -- no 307).
 - `curl -X POST http://localhost:8000/api/v1/login/access-token -d "username=admin@example.com&password=changethis"`
   -- backend + database check (returns a JWT if the DB is initialized; `/api/v1/items` is no
   good for this: it 401s before touching the database).
@@ -103,11 +100,10 @@ same-origin Vite proxy, so the 500 reaches the browser as-is).
 
 Test suites:
 
-- Backend: `cd backend && python -m pytest`. WARNING: the test session runs against the SAME
-  dev database (see `tests/conftest.py`) and deletes ALL users and items at the end -- re-run
-  `python app/initial_data.py` afterwards and expect any manually created data to be gone
-  (existing browser JWTs then point at deleted users: the backend 401s them and the frontend
-  self-recovers by dropping the token and redirecting to `/login`).
+- Backend (Japa): `cd backend && npm test` (or `node ace test functional`). The suite uses
+  its OWN database file (`test.db`, see `backend/.env.test`) and its own port (8001): it can
+  run while the dev servers are up and never touches the dev database -- unlike the old
+  pytest suite, no re-init of app.db is needed afterwards.
 - Frontend e2e: `cd frontend && npx playwright test` (the `npm test` script uses `bunx`, but
   bun is not installed here). Requires both dev servers running and a one-time
   `npx playwright install chromium` (no browsers are currently installed).
