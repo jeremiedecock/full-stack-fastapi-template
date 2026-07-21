@@ -17,9 +17,9 @@ updates:
       github-actions:
         patterns:
           - "*"
-  # Python uv
-  - package-ecosystem: uv
-    directory: /
+  # Backend (AdonisJS, npm)
+  - package-ecosystem: npm
+    directory: /backend
     schedule:
       interval: "monthly"
     cooldown:
@@ -28,12 +28,12 @@ updates:
       prefix: ⬆
     labels: [dependencies, internal]
     groups:
-      python-packages:
+      backend-npm:
         patterns:
           - "*"
-  # bun
-  - package-ecosystem: bun
-    directory: /
+  # Frontend (React + Vite, npm)
+  - package-ecosystem: npm
+    directory: /frontend
     schedule:
       interval: "monthly"
     cooldown:
@@ -42,53 +42,9 @@ updates:
       prefix: ⬆
     labels: [dependencies, internal]
     ignore:
+      # Pinned: the generated client (frontend/src/client) is tied to this version.
       - dependency-name: "@hey-api/openapi-ts"
     groups:
-      npm-packages:
-        patterns:
-          - "*"
-  # Docker
-  - package-ecosystem: docker
-    directories:
-      - /backend
-      - /frontend
-    schedule:
-      interval: "monthly"
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: ⬆
-    groups:
-      docker:
-        patterns:
-          - "*"
-  # Docker Compose
-  - package-ecosystem: docker-compose
-    directory: /
-    schedule:
-      interval: "monthly"
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: ⬆
-    groups:
-      docker-compose:
-        patterns:
-          - "*"
-  # pre-commit
-  - package-ecosystem: "pre-commit"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: ⬆
-    labels:
-      - "internal"
-      - "dependencies"
-      - "pre-commit"
-    groups:
-      pre-commit:
+      frontend-npm:
         patterns:
           - "*"

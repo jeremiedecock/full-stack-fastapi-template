@@ -30,8 +30,8 @@ Quick reference:
   empty in `frontend/.env` so the browser calls its own origin — the app works whatever
   local port VS Code forwards it to (see `NETWORK_TROUBLSHOOTING.md`).
 - Database: SQLite file `backend/app.db` (`SQLITE_DB_PATH` in the repo-root `.env`); no
-  server to start. Init/reset: `./run-init-db.sh` / `./run-reset-db.sh`. Interactive SQL:
-  `sqlite3 backend/app.db`
+  server to start. Init/reset: `npm run db:init` / `npm run db:reset` (repo-root scripts).
+  Interactive SQL: `sqlite3 backend/app.db`
 - Both dev servers hot-reload; there's normally no need to restart them after an edit.
 - Backend tests: `cd backend && npm test` (Japa; uses its own `test.db`, safe to run anytime).
 

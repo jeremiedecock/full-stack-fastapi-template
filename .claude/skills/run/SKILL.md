@@ -15,9 +15,11 @@ As the agent, prefer launching the two servers as two independent background Bas
 - Backend (AdonisJS): `cd backend && npm run dev`
 - Frontend (Vite): `cd frontend && npm run dev`
 
-(The repo-root `run-backend.sh` / `run-frontend.sh` scripts are human-facing wrappers around
-exactly these commands; `run-sqlite.sh`, `run-init-db.sh` and `run-reset-db.sh` likewise wrap
-the sqlite3 / init / reset commands documented below.)
+(The repo-root `package.json` exposes human-facing shortcuts around exactly these commands:
+`npm run backend` / `npm run frontend`, plus `npm run sqlite`, `npm run db:init`,
+`npm run db:reset` and `npm run clean` — wrappers for the sqlite3 / init / reset / cleanup
+commands documented below. As the agent, prefer the underlying commands so you keep control
+of the working directory and background tasks.)
 
 Run each with the Bash tool's background option. This gives two separate task IDs, so logs
 don't interleave and either side can be restarted without touching the other. Both auto-reload
@@ -47,8 +49,7 @@ and is git-ignored, together with its WAL sidecar files `app.db-wal` / `app.db-s
   lives in the repo-root `.env`, loaded by `backend/start/env.ts` with the same precedence
   rules as the old pydantic-settings setup: a real environment variable always wins, and
   empty values are ignored. The committed `backend/.env` only holds Adonis runtime
-  parameters (`PORT=8000`, `HOST`, `TZ`, `LOG_LEVEL`, `NODE_ENV`) -- the equivalent of the
-  old `fastapi dev --port 8000` flags.
+  parameters (`PORT=8000`, `HOST`, `TZ`, `LOG_LEVEL`, `NODE_ENV`).
 - Interactive SQL: `sqlite3 backend/app.db`
 - The backend enables `PRAGMA foreign_keys=ON` (SQLite doesn't enforce FKs -- and therefore
   `ON DELETE CASCADE` -- by default) and `PRAGMA journal_mode=WAL` (concurrent readers +
@@ -67,7 +68,7 @@ Two idempotent steps, safe to re-run:
 
     cd backend && node ace migration:run && node ace db:seed
 
-(or the equivalent repo-root shortcut: `./run-init-db.sh`)
+(or the equivalent repo-root shortcut: `npm run db:init`)
 
 - `node ace migration:run` creates/updates the tables (`user`, `item`, `adonis_schema`).
 - `node ace db:seed` creates the first superuser from `FIRST_SUPERUSER` /
@@ -92,7 +93,7 @@ same-origin Vite proxy, so the 500 reaches the browser as-is).
 ## Verifying a change
 
 - `curl http://localhost:8000/api/v1/utils/health-check/` -- direct backend check (no database
-  involved; unlike the old FastAPI backend, the trailing slash is optional -- no 307).
+  involved).
 - `curl -X POST http://localhost:8000/api/v1/login/access-token -d "username=admin@example.com&password=changethis"`
   -- backend + database check (returns a JWT if the DB is initialized; `/api/v1/items` is no
   good for this: it 401s before touching the database).

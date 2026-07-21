@@ -47,8 +47,7 @@
 			"extensions": [
 				"anthropic.claude-code",  // Claude Code extension for VS Code (https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code)
 				"dbaeumer.vscode-eslint",
-				"esbenp.prettier-vscode",
-				"svelte.svelte-vscode"
+				"esbenp.prettier-vscode"
 			]
 		}
 	},

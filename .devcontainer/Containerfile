@@ -1,20 +1,23 @@
-FROM python:3.14-slim
+FROM debian:stable-slim
 
 ARG CONTAINER_UID=1000
 ARG CONTAINER_GID=1000
 
 # Install git, make, npm (which installs nodejs) and the SQLite client tools; clean up
 # the apt cache to reduce image size. The application database itself is a plain SQLite
-# file (see SQLITE_DB_PATH in the repo-root .env) -- Python's stdlib sqlite3 module ships
-# its own embedded engine, so no database server is installed here; the sqlite3 packages
+# file (see SQLITE_DB_PATH in the repo-root .env); the sqlite3 packages
 # below only provide the interactive command-line shell and tools.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    ca-certificates \
+    chromium \
     curl \
+    gh \
     git \
     make \
+    neovim \
     npm \
-    redis \
+    ripgrep \
     sqlite3 \
     sqlite3-tools \
     wget \
@@ -22,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Create a non-root user.
 RUN groupadd --gid ${CONTAINER_GID} user \
-  && useradd --uid ${CONTAINER_UID} --gid ${CONTAINER_GID} --no-log-init --shell /bin/bash --create-home user
+ && useradd --uid ${CONTAINER_UID} --gid ${CONTAINER_GID} --no-log-init --shell /bin/bash --create-home user
 
 # Headless Chromium for the Playwright MCP server (see .mcp.json), so the AI agent can
 # actually drive and screenshot the frontend instead of only fetching raw HTML. The MCP
@@ -46,7 +49,7 @@ RUN npm install -g @playwright/mcp@0.0.77 \
 # this ensures the container runs as non-root in all contexts (e.g. direct docker run, CI/CD pipelines).
 USER user
 
-# Make the Python user-installed commands available in all processes (CMD uses exec
+# Make the user-installed commands available in all processes (CMD uses exec
 # form, so ~/.bashrc is never sourced). /home/user is written literally: ENV only
 # substitutes ARG/ENV variables declared in this file, so "${HOME}/.local/bin" would
 # silently expand to "/.local/bin".
